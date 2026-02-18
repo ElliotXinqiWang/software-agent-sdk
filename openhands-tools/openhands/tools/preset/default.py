@@ -14,7 +14,7 @@ logger = get_logger(__name__)
 
 # Define which tools are "extra" (not included by default)
 # These tools must be explicitly enabled via --extra-tools
-EXTRA_TOOL_NAMES = {"fuzz_hypo", "fuzz_hypo_agent", "fuzz_hypo_v2", "subagent"}
+EXTRA_TOOL_NAMES = {"fuzz_hypo", "fuzz_hypo_agent", "fuzz_hypo_v2", "subagent", "test_oracle", "test_generator", "test_generator_v2"}
 
 
 def register_default_tools(enable_browser: bool = True) -> None:
@@ -39,7 +39,7 @@ def register_extra_tools(tool_names: list[str] | None = None) -> None:
 
     Args:
         tool_names: List of extra tool names to register. If None, no extra tools
-                   are registered. Valid names: fuzz_hypo, fuzz_hypo_agent, fuzz_hypo_v2, subagent
+                   are registered. Valid names: fuzz_hypo, fuzz_hypo_agent, fuzz_hypo_v2, subagent, test_oracle
     """
     if not tool_names:
         return
@@ -62,6 +62,18 @@ def register_extra_tools(tool_names: list[str] | None = None) -> None:
         from openhands.tools.delegate import DelegateTool
         logger.debug(f"Extra tool: {DelegateTool.name} registered.")
 
+    if "test_oracle" in tool_names_lower:
+        from openhands.tools.test_oracle import TestOracleTool
+        logger.debug(f"Extra tool: {TestOracleTool.name} registered.")
+
+    if "test_generator" in tool_names_lower:
+        from openhands.tools.test_generator import TestGeneratorTool
+        logger.debug(f"Extra tool: {TestGeneratorTool.name} registered.")
+
+    if "test_generator_v2" in tool_names_lower:
+        from openhands.tools.test_generator_v2 import TestGeneratorV2Tool
+        logger.debug(f"Extra tool: {TestGeneratorV2Tool.name} registered.")
+
 
 def get_available_extra_tools() -> list[str]:
     """Get list of available extra tool names."""
@@ -77,7 +89,7 @@ def get_default_tools(
     Args:
         enable_browser: Whether to include browser tools.
         extra_tools: List of extra tool names to include. These are tools not
-                    enabled by default. Valid names: fuzz_hypo, fuzz_hypo_agent, fuzz_hypo_v2, subagent
+                    enabled by default. Valid names: fuzz_hypo, fuzz_hypo_agent, fuzz_hypo_v2, subagent, test_oracle
     """
     register_default_tools(enable_browser=enable_browser)
     register_extra_tools(extra_tools)
@@ -122,6 +134,21 @@ def get_default_tools(
             tools.append(Tool(name=DelegateTool.name))
             logger.info(f"Added extra tool: {DelegateTool.name}")
 
+        if "test_oracle" in extra_tools_lower:
+            from openhands.tools.test_oracle import TestOracleTool
+            tools.append(Tool(name=TestOracleTool.name))
+            logger.info(f"Added extra tool: {TestOracleTool.name}")
+
+        if "test_generator" in extra_tools_lower:
+            from openhands.tools.test_generator import TestGeneratorTool
+            tools.append(Tool(name=TestGeneratorTool.name))
+            logger.info(f"Added extra tool: {TestGeneratorTool.name}")
+
+        if "test_generator_v2" in extra_tools_lower:
+            from openhands.tools.test_generator_v2 import TestGeneratorV2Tool
+            tools.append(Tool(name=TestGeneratorV2Tool.name))
+            logger.info(f"Added extra tool: {TestGeneratorV2Tool.name}")
+
     return tools
 
 
@@ -144,7 +171,7 @@ def get_default_agent(
     Args:
         llm: The LLM to use for the agent.
         cli_mode: Whether to run in CLI mode (disables browser tools).
-        extra_tools: List of extra tool names to include. Valid names: fuzz_hypo, fuzz_hypo_agent, fuzz_hypo_v2, subagent
+        extra_tools: List of extra tool names to include. Valid names: fuzz_hypo, fuzz_hypo_agent, fuzz_hypo_v2, subagent, test_oracle
     """
     tools = get_default_tools(
         # Disable browser tools in CLI mode
