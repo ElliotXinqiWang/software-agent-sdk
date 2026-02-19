@@ -130,10 +130,21 @@ Three failure patterns found in real-world code reviews:
 
 3. Reproduce the issue using the exact MVCE from the issue description. Run it and capture the actual error message. This tells you precisely what the bug looks like and what a correct fix must change.
 
-4. Find 2-3 existing test functions for this feature:
-   - Note their assertion style (assert_equal, assert_identical, assertEqual, etc.)
-   - Note their fixture setup and input values
-   Your tests MUST match this exact style.
+4. **Find and READ the existing test file(s) for this feature** — this is mandatory, not optional:
+   - Search: `grep -rn "def test_" tests/ | grep -i "<keyword from issue>"` to locate relevant test files
+   - READ at least 3 existing test functions from those files
+   - Extract and record ALL of the following from existing tests:
+     a. **Exact assertion form** — e.g., `assertEqual(x, 255)` not `assertEqual(x, '255')`, `assertIsNone(x)` not `assertFalse(x)`
+     b. **Exact return types** — integer vs string, dict vs None, list vs queryset
+     c. **Exact API call signatures** — which constructor parameters are passed, which helper methods are called
+     d. **Fixture setup** — which models/objects are created, how they are configured
+   Your tests MUST reproduce these exact patterns. Do NOT infer types or signatures — read them directly.
+
+5. **Determine the direction of change** — before writing any test, answer explicitly:
+   - Is this issue asking to PRESERVE existing behavior (bug fix, backward-compat)? → F2P tests assert the OLD behavior now works correctly.
+   - Is this issue asking to CHANGE existing behavior (new feature, format switch, API change)? → F2P tests assert the NEW behavior, which is currently absent/broken.
+   - Read the issue carefully: phrases like "switch to", "replace with", "adopt stdlib" mean direction=CHANGE. Phrases like "broken since", "regression", "should still work" mean direction=PRESERVE.
+   State your conclusion before writing tests.
 
 === PHASE 2: WRITE TESTS ===
 
@@ -141,32 +152,46 @@ Name F2P tests `test_f2p_*`, P2P tests `test_p2p_*`.
 Target: **3-5 F2P tests, 3-5 P2P tests.**
 For B1 bugs, write one F2P test per parallel path — do not merge them into one.
 
-RULE 1 — ASSERT CORRECT OUTPUT VALUES, NOT JUST "NO ERROR" [all bugs]:
+RULE 1 — ASSERT CORRECT OUTPUT VALUES WITH EXACT TYPES [all bugs]:
   BAD:  `result = func(input)`  (only checks no crash)
-  GOOD: `assert result == expected_value`
-  GOOD: `assert_identical(result, expected)`
-  Use the same assertion helpers as existing tests.
+  BAD:  `self.assertEqual(attrs['maxlength'], '255')`  (wrong type — check existing tests first)
+  BAD:  `if env is not None: self.assertNotIn('KEY', env)`  (conditional allows None — be strict)
+  GOOD: `self.assertEqual(attrs['maxlength'], 255)`  (exact int, copied from existing test)
+  GOOD: `self.assertIsNotNone(env); self.assertNotIn('KEY', env)`  (strict: always a dict)
+  Always match the EXACT type and form used in existing tests for the same field/return value.
 
-RULE 2 — PAIRED OPERATIONS [catches B1]:
+RULE 2 — MIRROR THE EXACT API SURFACE [catches missing parameters/methods]:
+  Use the SAME constructor calls, method names, and keyword arguments as existing tests.
+  If existing tests call `ModelChoiceField(..., blank=True, ...)` → your tests must do the same.
+  If existing tests check `widget.attrs.get('maxlength')` → check the same attribute, same way.
+  Do NOT test behavior through a different API path than what official tests use.
+
+RULE 3 — PAIRED OPERATIONS [catches B1]:
   If issue touches write  → also test read (write → read → compare to original input)
   If issue touches a new parameter in __init__ → test ALL methods that use that parameter
   If issue adds a feature to class A → check if sibling classes B, C also need the same fix
   If issue fixes one branch → explicitly test the other branch too
 
-RULE 3 — REGRESSION GUARD [catches B2]:
+RULE 4 — REGRESSION GUARD WITH SCALE [catches B2]:
   For each function you expect the fix to modify, write one P2P test using inputs copied
   directly from existing tests. Do not invent new inputs.
   If the fix changes a validator or regex, test inputs that should still be accepted AND
   inputs that should still be rejected.
+  **If the issue involves query optimization or batch operations**: include at least one P2P
+  test with a large dataset (1000+ objects) and use `assertNumQueries` to pin the expected
+  query count. Copy the count formula from existing large-scale tests if present.
 
-RULE 4 — LOGIC PRECISION [catches B3]:
+RULE 5 — LOGIC PRECISION [catches B3]:
   Test exact output values, not just truthiness or type.
   If negative numbers are involved → test sign propagation through all components.
   If string formatting → assert the exact output string including edge cases.
   If numerical computation → compare against a manually computed reference value.
   If timedelta/datetime → test zero, negative, and boundary values.
 
-Use the EXACT inputs from the issue MVCE and from existing tests. Do not invent new formats.
+RULE 6 — USE EXISTING MODEL FIXTURES, NOT DYNAMIC SCHEMA CREATION:
+  NEVER use `connection.schema_editor()` or `type(...)` to create models inside test methods.
+  ALWAYS reuse models already defined in the app's `models.py` or `tests/models.py`.
+  If you need a model with specific fields, find an existing one — do not create new tables.
 
 === PHASE 3: SELF-VERIFY (mandatory — do not skip) ===
 
@@ -186,8 +211,11 @@ Include the final pytest output in your response to confirm this.
 
 === PHASE 4: OUTPUT ===
 
+Output the test script WITHOUT markdown code fences. The content between the markers must
+be raw Python that can be saved directly to a .py file and executed.
+
 ===TEST_SCRIPT_START===
-<complete Python test file>
+<complete Python test file, no ```python fences>
 ===TEST_SCRIPT_END===
 
 ===TEST_METADATA_START===
@@ -308,7 +336,12 @@ Include the final pytest output in your response to confirm this.
         # Save the test script
         self._generator_dir.mkdir(exist_ok=True)
         script_path = self._generator_dir / "test_issue.py"
-        script_path.write_text(script_content)
+        if script_path.exists() and script_path.stat().st_size > 0:
+            # Sub-agent already wrote and self-verified the file; trust it
+            # (parsing the text response can introduce markdown fences)
+            script_content = script_path.read_text()
+        else:
+            script_path.write_text(script_content)
         script_path.chmod(0o755)
 
         # Save metadata for the run command
